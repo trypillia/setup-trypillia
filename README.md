@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
       
       - name: Setup Trypillia
-        uses: trypillia/setup-trypillia@v1
+        uses: trypillia/setup-trypillia@v2
         with:
           version: 'latest'
           
