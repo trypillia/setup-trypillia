@@ -27,4 +27,5 @@ runs:
       run: |
         mkdir -p $HOME/.local/bin
         cp /tmp/trypillia-language/build/trypillia $HOME/.local/bin/trypillia
+        cp /tmp/trypillia-language/build/trypillia-test $HOME/.local/bin/trypillia-test
         echo "$HOME/.local/bin" >> $GITHUB_PATH
