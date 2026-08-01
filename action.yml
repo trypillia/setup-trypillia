@@ -12,7 +12,7 @@ runs:
     - name: Clone Trypillia Repository
       shell: bash
       run: |
-        git clone https://github.com/ChernegaSergiy/trypillia-language.git /tmp/trypillia-language
+        git clone https://github.com/trypillia/trypillia-language.git /tmp/trypillia-language
         
     - name: Build Trypillia Core
       shell: bash
