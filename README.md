@@ -26,15 +26,26 @@ jobs:
         run: trypillia test.try
 ```
 
+## Inputs
+
+| Name | Description | Default |
+| --- | --- | --- |
+| `version` | Version, branch, or commit SHA of `trypillia-language` (`latest` tracks `main`) | `latest` |
+| `cache` | Cache compiled `trypillia` and `trypillia-test` binaries via `actions/cache` | `true` |
+
+## Outputs
+
+| Name | Description |
+| --- | --- |
+| `sha` | Resolved commit SHA of `trypillia-language` |
+| `cache-hit` | Whether compiled binaries were restored from cache (`true` / `false`) |
+
 ## How it works
 
-Because Trypillia is currently compiled from source, this composite action will:
-1. Clone the `trypillia-language` repository.
-2. Build it using `cmake` and `make`.
-3. Copy the compiled `trypillia` binary to `$HOME/.local/bin` and expose it to the `$GITHUB_PATH`.
-
-> [!NOTE]
-> In the future, this action will download pre-compiled binaries to speed up execution.
+1. Resolves the target commit SHA of `trypillia-language` using `git ls-remote` (without cloning).
+2. Looks up compiled binaries in `actions/cache` keyed by `trypillia-<os>-<arch>-<sha>`.
+3. On a cache miss, performs a shallow fetch (`--depth 1`), compiles `trypillia` and `trypillia-test` in `Release` mode (using Ninja when available), and caches them in `~/.trypillia/bin`.
+4. Installs both binaries into `~/.local/bin` and adds `~/.local/bin` to `$GITHUB_PATH`.
 
 ## Contributing
 
