@@ -1,31 +1,97 @@
 name: 'Setup Trypillia'
-description: 'Set up the Trypillia programming language environment and add it to the PATH'
+description: 'Set up the Trypillia programming language environment with automatic binary caching and add it to PATH'
 inputs:
   version:
-    description: 'Version of Trypillia to install (currently only "latest" is supported)'
+    description: 'Version or git ref of Trypillia to install ("latest" tracks main)'
     required: false
     default: 'latest'
+  cache:
+    description: 'Cache compiled Trypillia binaries across workflow runs'
+    required: false
+    default: 'true'
+
+outputs:
+  sha:
+    description: 'Resolved commit SHA of trypillia-language'
+    value: ${{ steps.resolve.outputs.sha }}
+  cache-hit:
+    description: 'Whether the compiled Trypillia binaries were restored from cache'
+    value: ${{ steps.cache.outputs.cache-hit }}
 
 runs:
   using: "composite"
   steps:
-    - name: Clone Trypillia Repository
+    - name: Resolve Trypillia Commit
+      id: resolve
       shell: bash
       run: |
-        git clone https://github.com/trypillia/trypillia-language.git /tmp/trypillia-language
-        
-    - name: Build Trypillia Core
+        set -euo pipefail
+        REPO="https://github.com/trypillia/trypillia-language.git"
+        REF="${{ inputs.version }}"
+        if [ "$REF" = "latest" ] || [ -z "$REF" ]; then
+          SHA=$(git ls-remote "$REPO" HEAD | awk '{print $1}')
+        else
+          SHA=$(git ls-remote "$REPO" "refs/heads/$REF" "refs/tags/$REF" | awk 'NR==1{print $1}')
+          if [ -z "$SHA" ]; then
+            SHA="$REF"
+          fi
+        fi
+        if [ -z "$SHA" ]; then
+          echo "::error::Failed to resolve Trypillia ref '$REF'"
+          exit 1
+        fi
+        echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+        echo "Resolved Trypillia ($REF) -> $SHA"
+
+    - name: Restore Trypillia Cache
+      id: cache
+      if: inputs.cache == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ~/.trypillia/bin
+        key: trypillia-${{ runner.os }}-${{ runner.arch }}-${{ steps.resolve.outputs.sha }}
+
+    - name: Install Build Dependencies (Linux)
+      if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
       shell: bash
       run: |
-        mkdir -p /tmp/trypillia-language/build
-        cd /tmp/trypillia-language/build
-        cmake ..
-        make -j$(nproc)
-        
+        set -euo pipefail
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq cmake ninja-build pkg-config libffi-dev
+
+    - name: Build Trypillia from Source
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        SRC_DIR="/tmp/trypillia-language"
+        rm -rf "$SRC_DIR"
+        mkdir -p "$SRC_DIR"
+        git -C "$SRC_DIR" init -q
+        git -C "$SRC_DIR" remote add origin https://github.com/trypillia/trypillia-language.git
+        git -C "$SRC_DIR" fetch --depth 1 origin "${{ steps.resolve.outputs.sha }}"
+        git -C "$SRC_DIR" checkout -q FETCH_HEAD
+
+        GEN_ARGS=""
+        if command -v ninja >/dev/null 2>&1; then
+          GEN_ARGS="-G Ninja"
+        fi
+
+        cmake -S "$SRC_DIR" -B "$SRC_DIR/build" $GEN_ARGS -DCMAKE_BUILD_TYPE=Release
+        cmake --build "$SRC_DIR/build" --config Release --target trypillia trypillia-test --parallel
+
+        mkdir -p "$HOME/.trypillia/bin"
+        cp "$SRC_DIR/build/trypillia" "$HOME/.trypillia/bin/trypillia"
+        cp "$SRC_DIR/build/trypillia-test" "$HOME/.trypillia/bin/trypillia-test"
+        chmod +x "$HOME/.trypillia/bin/trypillia" "$HOME/.trypillia/bin/trypillia-test"
+        rm -rf "$SRC_DIR"
+
     - name: Install and Add to PATH
       shell: bash
       run: |
-        mkdir -p $HOME/.local/bin
-        cp /tmp/trypillia-language/build/trypillia $HOME/.local/bin/trypillia
-        cp /tmp/trypillia-language/build/trypillia-test $HOME/.local/bin/trypillia-test
-        echo "$HOME/.local/bin" >> $GITHUB_PATH
+        set -euo pipefail
+        mkdir -p "$HOME/.local/bin"
+        cp -f "$HOME/.trypillia/bin/trypillia" "$HOME/.local/bin/trypillia"
+        cp -f "$HOME/.trypillia/bin/trypillia-test" "$HOME/.local/bin/trypillia-test"
+        chmod +x "$HOME/.local/bin/trypillia" "$HOME/.local/bin/trypillia-test"
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
